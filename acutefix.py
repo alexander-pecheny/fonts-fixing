@@ -190,6 +190,24 @@ def case_acute_after_capitals(font, case_mark):
     return capitals
 
 
+def capital_anchor_y(font):
+    """The capitals' acute anchor height, read off Ó and ó.
+
+    Nebula Sans anchors U+0301 over no capital at all, yet draws Ó with its acute
+    lifted clear of the O. Both precomposed glyphs top out at their acute, so the
+    difference of their tops is that lift, and ó's anchor raised by it is where
+    the capitals' anchors belong.
+    """
+    gs, cmap = font.getGlyphSet(), font.getBestCmap()
+    mark, o = cmap[ACUTE], cmap[0x006F]
+    for sub in find_mark_bases(font, mark):
+        if o in sub.BaseCoverage.glyphs:
+            cls = sub.MarkArray.MarkRecord[sub.MarkCoverage.glyphs.index(mark)].Class
+            anchor = sub.BaseArray.BaseRecord[sub.BaseCoverage.glyphs.index(o)].BaseAnchor[cls]
+            return anchor.YCoordinate + bbox(gs, cmap[0x00D3])[3] - bbox(gs, cmap[0x00F3])[3]
+    raise SystemExit("no anchor over o to raise")
+
+
 def recenter_acute(font, codepoints, center=bbox_center):
     """Move the font's own acute anchors onto `center` of the glyph.
 
@@ -216,12 +234,15 @@ def recenter_acute(font, codepoints, center=bbox_center):
 
 
 def add_acute_anchors(
-    font, point_at_center=True, uppercase=UPPER, lowercase=LOWER, bowl=BOWL, extra_marks=()
+    font, point_at_center=True, uppercase=UPPER, lowercase=LOWER, bowl=BOWL, extra_marks=(),
+    upper_y=None,
 ):
     """Anchor U+0301 over the Cyrillic vowels the font left out. Returns added glyph names.
 
     `extra_marks` names other acutes — a case-height one, say — that the new
-    bases should carry too, each keeping the anchor the font gives it.
+    bases should carry too, each keeping the anchor the font gives it. `upper_y`
+    is the capitals' anchor height, for a font that anchors no capital to read it
+    from (see `capital_anchor_y`).
     """
     cmap = font.getBestCmap()
     gs = font.getGlyphSet()
@@ -259,7 +280,7 @@ def add_acute_anchors(
         return bowl_center(gs, g) if cp in bowl else bbox_center(gs, g)
 
     bases = {}
-    for cps, y in ((uppercase, donor_y(REF_UPPER)), (lowercase, donor_y(REF_LOWER))):
+    for cps, y in ((uppercase, upper_y or donor_y(REF_UPPER)), (lowercase, donor_y(REF_LOWER))):
         for cp in cps:
             g = cmap.get(cp)
             if not g or g in anchored or g in bases:
