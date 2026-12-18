@@ -208,6 +208,39 @@ def capital_anchor_y(font):
     raise SystemExit("no anchor over o to raise")
 
 
+def match_latin_twins(font, codepoints):
+    """Give each glyph among `codepoints` that is drawn as a Latin letter but anchored
+    apart from it that letter's acute anchor x. Returns the glyphs moved.
+
+    Nebula Sans draws а е о у (and in its italic и) as a e o y u, yet anchors the
+    acute over them a few units off in the roman and at x=-29 in the italic, which
+    sets the mark over the letter before. The Latin anchor is the one the font's
+    own precomposed á is built on.
+    """
+    cmap, gs = font.getBestCmap(), font.getGlyphSet()
+
+    def outline(name):
+        pen = DecomposingRecordingPen(gs)
+        gs[name].draw(pen)
+        return repr(pen.value)
+
+    latin = {outline(cmap[cp]): cmap[cp] for cp in range(ord("a"), ord("z") + 1)}
+    anchors = {}
+    for sub in find_mark_bases(font, cmap[ACUTE]):
+        cls = sub.MarkArray.MarkRecord[sub.MarkCoverage.glyphs.index(cmap[ACUTE])].Class
+        for name, record in zip(sub.BaseCoverage.glyphs, sub.BaseArray.BaseRecord):
+            if record.BaseAnchor[cls]:
+                anchors.setdefault(name, record.BaseAnchor[cls].XCoordinate)
+    wrong = {}
+    for cp in codepoints:
+        name = cmap.get(cp)
+        twin = latin.get(outline(name)) if name else None
+        if name in anchors and twin in anchors and anchors[name] != anchors[twin]:
+            wrong[name] = anchors[twin]
+    recenter_acute(font, codepoints, center=lambda glyphs, name: wrong.get(name))
+    return sorted(wrong)
+
+
 def recenter_acute(font, codepoints, center=bbox_center):
     """Move the font's own acute anchors onto `center` of the glyph.
 
